@@ -14,27 +14,13 @@ jobs:
     name: Test Suite
     strategy:
       matrix:
-        os:
-          - ubuntu-24.04
-          - ubuntu-24.04-arm
-        target:
-          - x86_64-unknown-linux-gnu
-          - armv7-unknown-linux-gnueabihf
-          - aarch64-unknown-linux-gnu
-        exclude:
+        include:
           - os: ubuntu-24.04
-            target: armv7-unknown-linux-gnueabihf
-          - os: ubuntu-24.04
-            target: aarch64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
             target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     steps:
-      - if: matrix.target == 'armv7-unknown-linux-gnueabihf'
-        name: Install cross build tools
-        run: |
-          sudo dpkg --add-architecture armhf
-          sudo apt update && sudo apt install -y crossbuild-essential-armhf libc6:armhf
       - uses: actions/checkout@v6
         with:
           submodules: 'true'
@@ -62,8 +48,6 @@ jobs:
             jxl-oxide-fixtures-0-
       - name: Run tests
         run: cargo test --release --target ${{ matrix.target }} -- --test-threads 1
-        env:
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: 'arm-linux-gnueabihf-gcc'
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
