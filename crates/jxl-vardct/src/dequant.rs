@@ -518,8 +518,8 @@ impl Bundle<DequantMatrixSetParams<'_, '_, '_>> for DequantMatrixParams {
 
         let encoding = match encoding_mode {
             0 => DequantMatrixParamsEncoding::default_with(dct_select),
-            1 => Hornuss(read_fixed(bitstream)?),
-            2 => Dct2(read_fixed(bitstream)?),
+            1 => Hornuss(read_fixed::<3>(bitstream)?.map(|row| row.map(|v| v * 64.0))),
+            2 => Dct2(read_fixed::<6>(bitstream)?.map(|row| row.map(|v| v * 64.0))),
             3 => Dct4 {
                 params: read_fixed(bitstream)?,
                 dct_params: read_dct_params(bitstream)?,
