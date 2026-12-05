@@ -31,7 +31,7 @@ impl Palette {
         bit_depth: u32,
     ) {
         let nb_deltas = self.nb_deltas as i32;
-        let nb_colors = self.nb_colours as i32;
+        let palette_size = self.palette_size() as i32;
 
         let is_simple = {
             let index_grid = targets[0].as_shared();
@@ -39,7 +39,7 @@ impl Palette {
             (0..height).all(|y| {
                 let row = index_grid.get_row(y);
                 row.iter()
-                    .all(|&index| (0..nb_colors).contains(&index.to_i32()))
+                    .all(|&index| (nb_deltas..palette_size).contains(&index.to_i32()))
             })
         };
 
@@ -63,12 +63,12 @@ impl Palette {
 
                 let channels_it = targets.iter_mut().map(|g| g.get_mut(x, y));
 
-                if (0..nb_colors).contains(&index) {
+                if (0..palette_size).contains(&index) {
                     for (c, sample) in channels_it.enumerate() {
                         *sample = palette.get(index as usize, c);
                     }
-                } else if index >= nb_colors {
-                    let index = index - nb_colors;
+                } else if index >= palette_size {
+                    let index = index - palette_size;
                     if index < 64 {
                         for (c, sample) in channels_it.enumerate() {
                             *sample = S::from_i32(
