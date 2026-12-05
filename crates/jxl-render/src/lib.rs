@@ -942,7 +942,27 @@ impl RenderContext {
             let transform = self.cached_transform.lock().unwrap();
             let transform = transform.as_ref().unwrap();
             if transform.is_noop() && !frame_header.do_ycbcr {
-                return Ok(grid);
+                let has_black = metadata.ec_info.iter().any(|ec| ec.is_black());
+                let output_channels = transform.output_channels();
+                let color_channels = grid.color_channels();
+                let output_color_channels = if has_black {
+                    debug_assert_eq!(output_channels, 4);
+                    3
+                } else {
+                    output_channels
+                };
+
+                if output_color_channels == color_channels {
+                    return Ok(grid);
+                }
+
+                let mut new_grid =
+                    ImageWithRegion::new(output_color_channels, grid.alloc_tracker());
+                for idx in (0..output_color_channels).chain(color_channels..grid.channels()) {
+                    let (region, shift) = grid.regions_and_shifts()[idx];
+                    new_grid.append_channel_shifted(grid.buffer()[idx].try_clone()?, region, shift);
+                }
+                return Ok(Arc::new(new_grid));
             }
 
             let mut grid = grid.try_clone()?;
