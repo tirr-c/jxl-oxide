@@ -127,4 +127,6 @@ test! {
     squeeze_edge,
     issue_311,
     grayalpha,
+    issue_520_hornuss,
+    issue_520_dct2,
 }
