@@ -129,4 +129,5 @@ test! {
     grayalpha,
     issue_520_hornuss,
     issue_520_dct2,
+    delta_palette_cross,
 }

@@ -48,7 +48,7 @@ impl TransformInfo {
             meta_channels.insert(
                 0,
                 AlignedGrid::with_alloc_tracker(
-                    pal.nb_colours as usize,
+                    pal.palette_size() as usize,
                     pal.num_c as usize,
                     tracker,
                 )?,
@@ -210,6 +210,11 @@ impl Rct {
 }
 
 impl Palette {
+    #[inline]
+    fn palette_size(&self) -> u32 {
+        self.nb_colours + self.nb_deltas
+    }
+
     fn transform_channel_info<'dest, S: Sample>(
         &self,
         channels: &mut super::ModularChannels,
@@ -242,7 +247,7 @@ impl Palette {
             .drain((begin_c as usize + 1)..(end_c as usize));
         channels.info.insert(
             0,
-            ModularChannelInfo::new_unshiftable(self.nb_colours, self.num_c),
+            ModularChannelInfo::new_unshiftable(self.palette_size(), self.num_c),
         );
 
         if let Some(grids) = grids {
