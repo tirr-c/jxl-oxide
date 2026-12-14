@@ -11,7 +11,19 @@ pub(crate) struct HuffmanCode {
 }
 
 impl HuffmanCode {
+    /// Returns `true` if the code has no entries, not even the sentinel.
+    ///
+    /// This is how an empty DHT marker segment is represented.
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
     pub fn encoded_len(&self) -> usize {
+        if self.is_empty() {
+            return 0;
+        }
+
+        // `values` includes the sentinel, which is not written.
         1 + 16 + self.values.len() - 1
     }
 
@@ -33,7 +45,8 @@ impl HuffmanCode {
 
         let mut bits = Vec::with_capacity(values.len());
         let mut next_code = 0u64;
-        let mut prev_len = lengths[0];
+        // There's nothing left if the sentinel was the only entry.
+        let mut prev_len = lengths.first().copied().unwrap_or(0);
         for &len in &lengths {
             let shift_len = 64 - len;
             if len != prev_len {

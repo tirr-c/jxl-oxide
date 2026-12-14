@@ -50,4 +50,14 @@ test! {
         util::decode_testcases_dir().join("starrail_jpegli_xyb/input.jxl"),
         "21ddc2688c89ec279a2e9415bc2e82c4d4b56362316d1332131b6fb97b0d1ea0",
     ),
+    // DHT marker segment without any table in it
+    empty_dht(
+        "tests/jbrd/empty_dht.jxl",
+        "fd0f5fe329f72a9a34a1131b6f8b64493bb163d72a7a35b7e61e8f60a0fadda3",
+    ),
+    // DHT marker segment with a table that defines no codes
+    dht_without_codes(
+        "tests/jbrd/dht_without_codes.jxl",
+        "2c1a03517297500a0097b06dbf3c0883c90c47eaa95af12325c5124f33ac99f5",
+    ),
 }
