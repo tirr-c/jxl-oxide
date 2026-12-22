@@ -435,6 +435,7 @@ impl UninitializedJxlImage {
             reader: self.reader,
             image_header,
             ctx: Box::new(ctx),
+            requested_icc: None,
             render_spot_color,
             inner: JxlImageInner {
                 end_of_image: false,
@@ -465,6 +466,7 @@ pub struct JxlImage {
     reader: ContainerParser,
     image_header: Arc<ImageHeader>,
     ctx: Box<RenderContext>,
+    requested_icc: Option<Vec<u8>>,
     render_spot_color: bool,
     inner: JxlImageInner,
 }
@@ -545,6 +547,9 @@ impl JxlImage {
     /// [`request_icc`][Self::request_icc] or
     /// [`request_color_encoding`][Self::request_color_encoding].
     pub fn rendered_icc(&self) -> Vec<u8> {
+        if let Some(icc_profile) = &self.requested_icc {
+            return icc_profile.clone();
+        }
         let encoding = self.ctx.requested_color_encoding();
         match encoding.encoding() {
             color::ColourEncoding::Enum(encoding) => {
@@ -691,14 +696,16 @@ impl JxlImage {
     /// # Errors
     /// This function will return an error if it cannot parse the ICC profile.
     pub fn request_icc(&mut self, icc_profile: &[u8]) -> Result<()> {
-        self.ctx
-            .request_color_encoding(ColorEncodingWithProfile::with_icc(icc_profile)?);
+        let encoding = ColorEncodingWithProfile::with_icc(icc_profile)?;
+        self.ctx.request_color_encoding(encoding);
+        self.requested_icc = Some(icc_profile.to_vec());
         Ok(())
     }
 
     /// Requests the decoder to render in specific color encoding, described by
     /// `EnumColourEncoding`.
     pub fn request_color_encoding(&mut self, color_encoding: EnumColourEncoding) {
+        self.requested_icc = None;
         self.ctx
             .request_color_encoding(ColorEncodingWithProfile::new(color_encoding))
     }

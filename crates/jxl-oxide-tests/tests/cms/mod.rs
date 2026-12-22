@@ -61,3 +61,16 @@ fn cmyk_lcms2_moxcms() {
         "SSIMULACRA2 score too low (score < 90.0), score = {score}"
     );
 }
+
+#[test]
+fn requested_icc_is_rendered_icc() {
+    let path = jxl_oxide_tests::conformance_path("spot");
+    let mut image = JxlImage::builder().open(path).unwrap();
+    let original = image.original_icc().unwrap().to_vec();
+
+    image.request_icc(&original).unwrap();
+    assert_eq!(image.rendered_icc(), original);
+
+    image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    assert_ne!(image.rendered_icc(), original);
+}
