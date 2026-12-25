@@ -212,24 +212,20 @@ impl DecoderRleMode<'_> {
         bitstream: &mut Bitstream,
         cluster: u8,
     ) -> CodingResult<RleToken> {
-        self.inner
-            .code
-            .read_symbol(bitstream, cluster)
-            .map(|token| {
-                if let Some(token) = token.checked_sub(self.min_symbol) {
-                    RleToken::Repeat(
-                        self.inner
-                            .read_uint_prefilled(bitstream, &self.len_config, token)
-                            + self.min_length,
-                    )
-                } else {
-                    RleToken::Value(self.inner.read_uint_prefilled(
-                        bitstream,
-                        &self.inner.configs[cluster as usize],
-                        token,
-                    ))
-                }
-            })
+        let token = self.inner.code.read_symbol(bitstream, cluster)?;
+        Ok(if let Some(token) = token.checked_sub(self.min_symbol) {
+            RleToken::Repeat(
+                self.inner
+                    .read_uint_prefilled(bitstream, &self.len_config, token)?
+                    + self.min_length,
+            )
+        } else {
+            RleToken::Value(self.inner.read_uint_prefilled(
+                bitstream,
+                &self.inner.configs[cluster as usize],
+                token,
+            )?)
+        })
     }
 
     /// Returns the cluster mapping of distributions.
@@ -481,7 +477,7 @@ impl DecoderInner {
         cluster: u8,
     ) -> CodingResult<u32> {
         let token = self.code.read_symbol(bitstream, cluster)?;
-        Ok(self.read_uint_prefilled(bitstream, &self.configs[cluster as usize], token))
+        self.read_uint_prefilled(bitstream, &self.configs[cluster as usize], token)
     }
 
     fn read_varint_with_multiplier_clustered_lz77(
@@ -525,7 +521,7 @@ impl DecoderInner {
                 let lz_dist_cluster = self.lz_dist_cluster();
 
                 let num_to_copy =
-                    self.read_uint_prefilled(bitstream, &state.lz_len_conf, token - min_symbol);
+                    self.read_uint_prefilled(bitstream, &state.lz_len_conf, token - min_symbol)?;
                 let Some(num_to_copy) = num_to_copy.checked_add(min_length) else {
                     tracing::error!(num_to_copy, min_length, "LZ77 num_to_copy overflow");
                     return Err(Error::InvalidLz77Symbol);
@@ -537,7 +533,7 @@ impl DecoderInner {
                     bitstream,
                     &self.configs[lz_dist_cluster as usize],
                     token,
-                );
+                )?;
                 let distance = if dist_multiplier == 0 {
                     distance
                 } else if distance < 120 {
@@ -555,7 +551,7 @@ impl DecoderInner {
                 state.copy_pos += 1;
                 state.num_to_copy -= 1;
             } else {
-                r = self.read_uint_prefilled(bitstream, &self.configs[cluster as usize], token);
+                r = self.read_uint_prefilled(bitstream, &self.configs[cluster as usize], token)?;
             }
         }
         let offset = (state.num_decoded & 0xfffff) as usize;
@@ -574,7 +570,7 @@ impl DecoderInner {
         bitstream: &mut Bitstream,
         config: &IntegerConfig,
         token: u32,
-    ) -> u32 {
+    ) -> CodingResult<u32> {
         let &IntegerConfig {
             split_exponent,
             split,
@@ -583,7 +579,7 @@ impl DecoderInner {
             ..
         } = config;
         if token < split {
-            return token;
+            return Ok(token);
         }
 
         let n = split_exponent - (msb_in_token + lsb_in_token)
@@ -591,7 +587,7 @@ impl DecoderInner {
         // n < 32.
         let n = n & 31;
         let rest_bits = bitstream.peek_bits_prefilled(n as usize) as u64;
-        bitstream.consume_bits(n as usize).ok();
+        bitstream.consume_bits(n as usize)?;
 
         let low_bits = token & ((1 << lsb_in_token) - 1);
         let low_bits = low_bits as u64;
@@ -601,7 +597,7 @@ impl DecoderInner {
         let token = token as u64;
         let result = (((token << n) | rest_bits) << lsb_in_token) | low_bits;
         // result fits in u32.
-        result as u32
+        Ok(result as u32)
     }
 
     #[inline]
@@ -745,5 +741,30 @@ pub fn read_clusters(bitstream: &mut Bitstream, num_dist: u32) -> CodingResult<(
         })
     } else {
         Ok((num_clusters, cluster))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Prefix code with a single symbol 16 and hybrid integer config 0-0-0, so each integer is
+    // read as 15 extra bits only.
+    const HEADER: [u8; 3] = [0x42, 0x82, 0x80];
+
+    #[test]
+    fn read_uint_extra_bits() {
+        let data = [HEADER[0], HEADER[1], HEADER[2], 0xff, 0x7f];
+        let mut bitstream = Bitstream::new(&data);
+        let mut decoder = Decoder::parse(&mut bitstream, 1).unwrap();
+        assert_eq!(decoder.read_varint(&mut bitstream, 0).unwrap(), 0xffff);
+    }
+
+    #[test]
+    fn read_uint_extra_bits_eof() {
+        let mut bitstream = Bitstream::new(&HEADER);
+        let mut decoder = Decoder::parse(&mut bitstream, 1).unwrap();
+        let err = decoder.read_varint(&mut bitstream, 0).unwrap_err();
+        assert!(err.unexpected_eof());
     }
 }
