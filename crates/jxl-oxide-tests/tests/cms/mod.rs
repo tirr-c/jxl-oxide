@@ -61,3 +61,25 @@ fn cmyk_lcms2_moxcms() {
         "SSIMULACRA2 score too low (score < 90.0), score = {score}"
     );
 }
+
+#[test]
+fn cmyk_without_black() {
+    let mut data = include_bytes!("cmyk_layers.jxl").to_vec();
+    // Change the type of the first extra channel from Black to SelectionMask.
+    data[54] ^= 0xc0;
+
+    let mut image = JxlImage::builder().read(data.as_slice()).unwrap();
+    assert!(
+        !image
+            .image_header()
+            .metadata
+            .ec_info
+            .iter()
+            .any(|ec| ec.is_black())
+    );
+    assert!(image.render_frame(0).is_err());
+
+    image.set_cms(jxl_oxide::Moxcms);
+    image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    assert!(image.render_frame(0).is_err());
+}

@@ -904,6 +904,9 @@ impl RenderContext {
         } else {
             ColorEncodingWithProfile::with_icc(&self.embedded_icc)?
         };
+        if frame_color_encoding.is_cmyk() && !metadata.ec_info.iter().any(|ec| ec.is_black()) {
+            return Err(Error::NotSupported("CMYK image without black channel"));
+        }
         tracing::trace!(?frame_color_encoding);
         tracing::trace!(requested_color_encoding = ?self.requested_color_encoding);
 
