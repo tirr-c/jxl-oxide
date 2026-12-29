@@ -61,3 +61,44 @@ fn cmyk_lcms2_moxcms() {
         "SSIMULACRA2 score too low (score < 90.0), score = {score}"
     );
 }
+
+fn open_with_converted_encoding() -> JxlImage {
+    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    path.push("tests/cms/rgb_wallpaper.jxl");
+
+    let mut image = JxlImage::builder().open(&path).unwrap();
+    image.set_cms(jxl_oxide::Moxcms);
+    image.request_color_encoding(EnumColourEncoding {
+        tf: TransferFunction::Gamma {
+            g: 2_200_000,
+            inverted: false,
+        },
+        ..EnumColourEncoding::srgb(RenderingIntent::Relative)
+    });
+    image
+}
+
+#[test]
+fn render_frame_rgb8_matches_stream() {
+    let expected = {
+        let image = open_with_converted_encoding();
+        let render = image.render_frame(0).unwrap();
+        let mut stream = render.stream();
+        let mut buf =
+            vec![
+                0u8;
+                stream.width() as usize * stream.height() as usize * stream.channels() as usize
+            ];
+        stream.write_to_buffer(&mut buf);
+        buf
+    };
+
+    let mut image = open_with_converted_encoding();
+    let rgb8 = image
+        .render_frame_rgb8(0)
+        .unwrap()
+        .expect("image qualifies");
+    assert_eq!(rgb8.channels, 4);
+    assert_eq!(rgb8.pixels.len(), expected.len());
+    assert!(rgb8.pixels == expected);
+}
