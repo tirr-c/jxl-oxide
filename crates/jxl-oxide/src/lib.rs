@@ -181,6 +181,7 @@ pub use self::lcms2::Lcms2;
 pub use self::moxcms::Moxcms;
 pub use aux_box::{AuxBoxData, AuxBoxList, RawExif};
 pub use fb::{FrameBuffer, FrameBufferSample, ImageStream};
+pub use jxl_render::Rgb8Image;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync + 'static>>;
 
@@ -737,6 +738,19 @@ impl JxlImage {
             render_spot_color: self.render_spot_color,
         };
         Ok(result)
+    }
+
+    /// Renders the given keyframe to interleaved 8-bit RGB or RGBA in the requested color encoding.
+    ///
+    /// Color conversion runs band by band, so peak memory stays far below that of
+    /// [`render_frame`](Self::render_frame) followed by a stream. The decoder's cached copy
+    /// of the frame is released, so the keyframe cannot be rendered again.
+    ///
+    /// Returns `Ok(None)`, with the image untouched, when the image is not a single-frame,
+    /// upright, full-size RGB(A) image that needs color conversion; use
+    /// [`render_frame`](Self::render_frame) then.
+    pub fn render_frame_rgb8(&mut self, keyframe_index: usize) -> Result<Option<Rgb8Image>> {
+        Ok(self.ctx.render_keyframe_rgb8(keyframe_index)?)
     }
 
     /// Renders the currently loading keyframe.

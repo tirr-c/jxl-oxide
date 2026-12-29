@@ -31,6 +31,58 @@ pub use image::{ImageBuffer, ImageWithRegion};
 pub use region::Region;
 use state::*;
 
+const BAND_PIXELS: usize = 1 << 18;
+
+/// Interleaved 8-bit image: RGB, or RGBA when the image has an alpha channel.
+#[derive(Debug)]
+pub struct Rgb8Image {
+    pub width: usize,
+    pub height: usize,
+    pub channels: usize,
+    pub pixels: Vec<u8>,
+}
+
+fn alpha_to_u8(buffer: &ImageBuffer, index: usize, bit_depth: jxl_image::BitDepth) -> u8 {
+    let eight_bit = matches!(
+        bit_depth,
+        jxl_image::BitDepth::IntegerSample { bits_per_sample: 8 }
+    );
+    match buffer {
+        ImageBuffer::I32(g) if eight_bit => g.buf()[index].clamp(0, 255) as u8,
+        ImageBuffer::I16(g) if eight_bit => g.buf()[index].clamp(0, 255) as u8,
+        ImageBuffer::F32(g) => to_u8(g.buf()[index]),
+        ImageBuffer::I32(g) => to_u8(bit_depth.parse_integer_sample(g.buf()[index])),
+        ImageBuffer::I16(g) => to_u8(bit_depth.parse_integer_sample(g.buf()[index] as i32)),
+    }
+}
+
+fn to_u8(value: f32) -> u8 {
+    (value * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn fill_band(
+    band: &mut Vec<f32>,
+    buffer: &ImageBuffer,
+    start: usize,
+    len: usize,
+    bit_depth: jxl_image::BitDepth,
+) {
+    band.clear();
+    match buffer {
+        ImageBuffer::F32(g) => band.extend_from_slice(&g.buf()[start..start + len]),
+        ImageBuffer::I32(g) => band.extend(
+            g.buf()[start..start + len]
+                .iter()
+                .map(|&v| bit_depth.parse_integer_sample(v)),
+        ),
+        ImageBuffer::I16(g) => band.extend(
+            g.buf()[start..start + len]
+                .iter()
+                .map(|&v| bit_depth.parse_integer_sample(v as i32)),
+        ),
+    }
+}
+
 /// Render context that tracks loaded and rendered frames.
 pub struct RenderContext {
     image_header: Arc<ImageHeader>,
@@ -638,6 +690,100 @@ impl RenderContext {
         let frame = &*self.frames[idx];
 
         self.postprocess_keyframe(frame, grid)
+    }
+
+    /// Renders the last frame of the image to interleaved 8-bit RGB or RGBA samples,
+    /// converting color band by band instead of materializing the converted image as
+    /// floats, and releases the frame's cached pixels.
+    ///
+    /// Returns `Ok(None)` without releasing anything when the image does not qualify:
+    /// not a single-frame three-channel image at full size, upright, with extra channels other
+    /// than one alpha channel, or already in the requested color encoding. Use [`render_keyframe`](Self::render_keyframe)
+    /// then. After `Ok(Some(_))` the keyframe cannot be rendered again.
+    pub fn render_keyframe_rgb8(&mut self, keyframe_idx: usize) -> Result<Option<Rgb8Image>> {
+        let Some(&idx) = self.keyframes.get(keyframe_idx) else {
+            return Err(Error::IncompleteFrame);
+        };
+        let (width, height) = (self.width(), self.height());
+        let full_region = Region::with_size(width, height);
+        let frame = Arc::clone(&self.frames[idx]);
+        let header = frame.header();
+        let qualifies = header.is_last
+            && !header.do_ycbcr
+            && header.encoded_color_channels() == 3
+            && (header.x0, header.y0) == (0, 0)
+            && (header.width, header.height) == (width, height)
+            && self.image_header.metadata.orientation == 1
+            && self.requested_image_region == full_region;
+        if !qualifies {
+            return Ok(None);
+        }
+
+        self.cache_color_transform()?;
+        let transform_guard = self.cached_transform.lock().unwrap();
+        let transform = transform_guard.as_ref().unwrap();
+        if transform.is_noop() || transform.output_channels() != 3 {
+            return Ok(None);
+        }
+
+        let grid = self.render_by_index(idx)?;
+        let ec_info = &self.image_header.metadata.ec_info;
+        let has_alpha = ec_info.len() == 1 && ec_info[0].is_alpha();
+        let channels = 3 + usize::from(has_alpha);
+        let planar_full_size = grid.buffer().len() == channels
+            && (ec_info.is_empty() || has_alpha)
+            && grid
+                .regions_and_shifts()
+                .iter()
+                .all(|&(region, _)| region == full_region)
+            && grid
+                .buffer()
+                .iter()
+                .all(|b| (b.width(), b.height()) == (width as usize, height as usize));
+        if !planar_full_size {
+            return Ok(None);
+        }
+        self.release_render(idx);
+
+        let bit_depth = self.image_header.metadata.bit_depth;
+        let width = width as usize;
+        let rows_per_band = (BAND_PIXELS / width).max(1);
+        let mut pixels = vec![0u8; width * height as usize * channels];
+        let mut bands = [Vec::new(), Vec::new(), Vec::new()];
+        for (band_idx, out) in pixels
+            .chunks_mut(rows_per_band * width * channels)
+            .enumerate()
+        {
+            let start = band_idx * rows_per_band * width;
+            let len = out.len() / channels;
+            for (band, buffer) in bands.iter_mut().zip(grid.buffer()) {
+                fill_band(band, buffer, start, len, bit_depth);
+            }
+            let [r, g, b] = &mut bands;
+            transform.run_with_threads(&mut [r, g, b], &self.pool)?;
+            for (i, px) in out.chunks_exact_mut(channels).enumerate() {
+                for (sample, band) in px.iter_mut().zip(&bands) {
+                    *sample = to_u8(band[i]);
+                }
+                if has_alpha {
+                    px[3] = alpha_to_u8(&grid.buffer()[3], start + i, ec_info[0].bit_depth);
+                }
+            }
+        }
+        Ok(Some(Rgb8Image {
+            width,
+            height: height as usize,
+            channels,
+            pixels,
+        }))
+    }
+
+    fn release_render(&self, index: usize) {
+        if self.narrow_modular() {
+            drop(self.renders_narrow[index].reset());
+        } else {
+            drop(self.renders_wide[index].reset());
+        }
     }
 
     pub fn render_loading_keyframe(&mut self) -> Result<(&IndexedFrame, Arc<ImageWithRegion>)> {
