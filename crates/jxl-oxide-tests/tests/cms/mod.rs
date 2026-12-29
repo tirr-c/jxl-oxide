@@ -102,3 +102,27 @@ fn render_frame_rgb8_matches_stream() {
     assert_eq!(rgb8.pixels.len(), expected.len());
     assert!(rgb8.pixels == expected);
 }
+
+#[test]
+fn render_frame_rgb8_declines_cmyk() {
+    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    path.push("tests/cms/cmyk_layers.jxl");
+    let mut image = JxlImage::builder().open(&path).unwrap();
+    image.set_cms(jxl_oxide::Moxcms);
+    image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    assert!(image.render_frame_rgb8(0).unwrap().is_none());
+    image.render_frame(0).unwrap();
+}
+
+#[test]
+fn render_frame_rgb8_declines_crop() {
+    let mut image = open_with_converted_encoding();
+    image.set_image_region(jxl_oxide::CropInfo {
+        width: 64,
+        height: 64,
+        left: 8,
+        top: 8,
+    });
+    assert!(image.render_frame_rgb8(0).unwrap().is_none());
+    image.render_frame(0).unwrap();
+}
