@@ -177,10 +177,10 @@ define_bundle! {
             ty(U32(1 + u(6), 65 + u(8), 321 + u(10), 1345 + u(12))) cond(!div8)
             default(8 * h_div8),
         ratio: ty(u(3)),
-        w_div8: ty(U32(16, 32, 1 + u(5), 33 + u(9))) cond(div8) default(1),
+        w_div8: ty(U32(16, 32, 1 + u(5), 33 + u(9))) cond(div8 && ratio == 0) default(1),
         /// Width of the preview image.
         pub width:
-            ty(U32(1 + u(6), 65 + u(8), 321 + u(10), 1345 + u(12))) cond(!div8)
+            ty(U32(1 + u(6), 65 + u(8), 321 + u(10), 1345 + u(12))) cond(!div8 && ratio == 0)
             default(SizeHeader::compute_default_width(ratio, w_div8, height)),
     }
 
@@ -592,4 +592,27 @@ impl ImageMetadata {
         0.02727416, 0.19446600, 0.00159832, -0.02232473, 0.74982506,
         0.11452620, -0.03348048, -0.01605681, -0.02070339, -0.00458223,
     ];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_preview(bytes: &[u8]) -> (u32, u32, usize) {
+        let mut bitstream = Bitstream::new(bytes);
+        let preview = PreviewHeader::parse(&mut bitstream, ()).unwrap();
+        (preview.width, preview.height, bitstream.num_read_bits())
+    }
+
+    #[test]
+    fn preview_div8_with_ratio() {
+        // div8 = 1, h_div8 = 16, ratio = 1
+        assert_eq!(parse_preview(&[0x09, 0, 0, 0]), (128, 128, 6));
+    }
+
+    #[test]
+    fn preview_non_div8_with_ratio() {
+        // div8 = 0, height = 64, ratio = 1
+        assert_eq!(parse_preview(&[0xf8, 0x03, 0, 0]), (64, 64, 12));
+    }
 }
