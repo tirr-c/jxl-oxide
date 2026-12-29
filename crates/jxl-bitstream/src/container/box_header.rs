@@ -29,6 +29,8 @@ impl ContainerBoxHeader {
                 let xlbox = xlbox.checked_sub(16).ok_or(Error::InvalidBox)?;
                 (tbox, Some(xlbox), 16)
             }
+            // Size of 1 means that 64-bit box size follows.
+            [0, 0, 0, 1, ..] => return Ok(HeaderParseResult::NeedMoreData),
             [s0, s1, s2, s3, t0, t1, t2, t3, ..] => {
                 let sbox = u32::from_be_bytes([s0, s1, s2, s3]);
                 let tbox = ContainerBoxType([t0, t1, t2, t3]);
@@ -116,4 +118,29 @@ impl ContainerBoxType {
 
     /// HDR gain map box.
     pub const HDR_GAIN_MAP: Self = Self(*b"jhgm");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_largesize_header() {
+        let buf = *b"\0\0\0\x01jxlc\0\0\0\0\0\0\0\x1a";
+        for len in 0..buf.len() {
+            let result = ContainerBoxHeader::parse(&buf[..len]).unwrap();
+            assert!(matches!(result, HeaderParseResult::NeedMoreData));
+        }
+
+        let HeaderParseResult::Done {
+            header,
+            header_size,
+        } = ContainerBoxHeader::parse(&buf).unwrap()
+        else {
+            panic!("header is complete");
+        };
+        assert_eq!(header_size, 16);
+        assert_eq!(header.box_type(), ContainerBoxType::CODESTREAM);
+        assert_eq!(header.box_size(), Some(10));
+    }
 }
