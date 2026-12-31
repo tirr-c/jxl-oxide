@@ -206,7 +206,7 @@ impl RenderContext {
         let tf = match &self.image_header.metadata.colour_encoding {
             ColourEncoding::Enum(e) => e.tf,
             ColourEncoding::IccProfile(_) => {
-                let icc = self.embedded_icc().unwrap();
+                let icc = self.embedded_icc()?;
                 jxl_color::icc::icc_tf(icc)?
             }
         };
@@ -1069,4 +1069,25 @@ struct ReferenceFrames<S: Sample> {
 struct Reference<S: Sample> {
     pub(crate) frame: Arc<IndexedFrame>,
     pub(crate) image: Arc<FrameRenderHandle<S>>,
+}
+
+#[cfg(test)]
+mod hdr_tests {
+    use super::*;
+    use jxl_oxide_common::Bundle;
+
+    #[test]
+    fn empty_embedded_icc_is_not_hdr() {
+        // Signature, 8x8 size header, default metadata
+        let data = [0xff, 0x0a, 0x41, 0x06];
+        let mut bitstream = jxl_bitstream::Bitstream::new(&data);
+        let mut header = ImageHeader::parse(&mut bitstream, ()).unwrap();
+        header.metadata.colour_encoding =
+            ColourEncoding::IccProfile(jxl_image::color::ColourSpace::Rgb);
+        let ctx = RenderContext::builder()
+            .embedded_icc(Vec::new())
+            .build(Arc::new(header))
+            .unwrap();
+        assert_eq!(ctx.suggested_hdr_tf(), None);
+    }
 }
