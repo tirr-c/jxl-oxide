@@ -44,6 +44,12 @@ impl<Ctx> Bundle<Ctx> for ColourEncoding {
                 };
                 let tf = TransferFunction::parse(bitstream, ())?;
                 let rendering_intent = bitstream.read_enum::<RenderingIntent>()?;
+                // Without an ICC profile, one has to be synthesized from these values.
+                if colour_space == ColourSpace::Unknown || matches!(tf, TransferFunction::Unknown) {
+                    return Err(Error::ValidationFailed(
+                        "unknown colour space or transfer function requires an ICC profile",
+                    ));
+                }
                 Self::Enum(EnumColourEncoding {
                     colour_space,
                     white_point,
@@ -624,5 +630,24 @@ define_bundle! {
             1.0 - 0.049935103337343655,
         ]),
         pub quant_bias_numerator: ty(F16) cond(!all_default) default(0.145),
+    }
+}
+
+#[cfg(test)]
+mod unknown_encoding_tests {
+    use super::*;
+
+    fn parse(data: &[u8]) -> BitstreamResult<ColourEncoding> {
+        ColourEncoding::parse(&mut Bitstream::new(data), ())
+    }
+
+    #[test]
+    fn rejects_unknown_transfer_function() {
+        assert!(parse(&[0x50, 0x84, 0x00]).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_colour_space() {
+        assert!(parse(&[0x18, 0xc5, 0x0d]).is_err());
     }
 }
