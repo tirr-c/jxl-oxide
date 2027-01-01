@@ -151,14 +151,8 @@ conformance_test! {
         "80a1d9ea2892c89ab10a05fcbd1d752069557768fac3159ecd91c33be0d74a19",
         1,
         4,
-        [
-            // VarDCT with filters (Gabor-like filter, edge-preserving filter)
-            (0.004, 0.0001),
-            (0.004, 0.0001),
-            (0.004, 0.0001),
-            // Modular, 16-bit
-            (3.815e-06, 3.815e-06),
-        ],
+        3.815e-06,
+        3.815e-06,
     ),
     alpha_triangles(
         "1d8471e3b7f0768f408b5e5bf5fee0de49ad6886d846712b1aaa702379722e2b",
