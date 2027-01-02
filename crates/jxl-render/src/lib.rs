@@ -431,7 +431,13 @@ impl RenderContext {
 
         let header = frame.header();
         // Check if LF frame exists
-        if header.flags.use_lf_frame() && self.lf_frame[header.lf_level as usize] == usize::MAX {
+        // A frame of level 4 has no level above it to take an LF frame from.
+        if header.flags.use_lf_frame()
+            && matches!(
+                self.lf_frame.get(header.lf_level as usize),
+                None | Some(&usize::MAX)
+            )
+        {
             return Err(Error::UninitializedLfFrame(header.lf_level));
         }
 
@@ -741,7 +747,11 @@ impl RenderContext {
             return Err(Error::IncompleteFrame);
         }
 
-        let lf_frame_idx = self.lf_frame[header.lf_level as usize];
+        let lf_frame_idx = self
+            .lf_frame
+            .get(header.lf_level as usize)
+            .copied()
+            .unwrap_or(usize::MAX);
         if header.flags.use_lf_frame() {
             self.spawn_renderer(lf_frame_idx);
         }
